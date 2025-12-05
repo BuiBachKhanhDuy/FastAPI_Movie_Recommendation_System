@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Movie Details</title>
+  <style>
+    body { font-family: Arial; margin: 40px; }
+    #recList div { margin-bottom: 10px; cursor:pointer; padding: 10px; border: 1px solid #ddd; border-radius: 4px; }
+    #recList div:hover { background:#eee; }
+    
+    .review-section { margin: 30px 0; padding: 20px; border: 1px solid #ddd; border-radius: 8px; background: #f9f9f9; }
+    .review-form textarea { width: 100%; padding: 10px; margin: 10px 0; border: 1px solid #ccc; border-radius: 4px; font-family: Arial; }
+    .review-form button { padding: 10px 20px; background: #007bff; color: white; border: none; border-radius: 4px; cursor: pointer; }
+    .review-form button:hover { background: #0056b3; }
+    .sentiment-score { display: inline-block; padding: 5px 10px; margin: 5px 0; border-radius: 4px; font-weight: bold; }
+    .sentiment-positive { background: #d4edda; color: #155724; }
+    .sentiment-negative { background: #f8d7da; color: #721c24; }
+    .sentiment-neutral { background: #fff3cd; color: #856404; }
+    .review-item { padding: 15px; margin: 10px 0; background: white; border-left: 4px solid #007bff; border-radius: 4px; }
+    .review-text { margin: 10px 0; }
+    .review-meta { font-size: 0.9em; color: #666; }
+    .toggle-sentiment { margin: 20px 0; }
+    .toggle-sentiment label { margin-right: 10px; }
+    .toggle-sentiment input[type="checkbox"] { margin-right: 5px; }
+  </style>
+</head>
+<body>
+
+<h1 id="title">Loading...</h1>
+
+<div id="info"></div>
+
+<div class="review-section">
+    <h2>Write a Review</h2>
+    <div class="review-form">
+        <textarea id="reviewText" rows="4" placeholder="Write your review here..."></textarea>
+        <button onclick="submitReview()">Submit Review</button>
+        <div id="reviewStatus"></div>
+    </div>
+    
+    <h3>Previous Reviews</h3>
+    <div id="reviewsList">Loading reviews...</div>
+</div>
+
+<div class="toggle-sentiment">
+    <label>
+        <input type="checkbox" id="useSentiment" onchange="loadRecommendations()">
+        Use sentiment analysis to improve recommendations
+    </label>
+</div>
+
+<h2>Recommended Movies</h2>
+<div id="recList"></div>
+
+<script>
+const urlParams = new URLSearchParams(window.location.search);
+let movie_id = urlParams.get("id");
+const searchQuery = urlParams.get("search");
+
+async function handleSearch() {
+    if (!searchQuery) return null;
+    
+    try {
+        const res = await fetch(`http://127.0.0.1:8000/search?q=${encodeURIComponent(searchQuery)}`);
+        if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`);
+        const results = await res.json();
+        
+        if (!results || results.length === 0) {
+            document.getElementById("title").innerText = "No movies found";
+            document.getElementById("info").innerHTML = `<p>No movies found for "${searchQuery}"</p>`;
+            return null;
+        }
+        
+        movie_id = String(results[0].movie_id);
+        window.history.replaceState({}, '', `movie.html?id=${movie_id}`);
+        return results[0];
+    } catch (error) {
+        console.error("Error searching:", error);
+        document.getElementById("title").innerText = "Error searching movies";
+        document.getElementById("info").innerHTML = `<p>Failed to search for movies.</p>`;
+        return null;
+    }
+}
+
+async function loadMovie() {
+    if (searchQuery && !movie_id) {
+        const searchResult = await handleSearch();
+        if (!searchResult) return;
+    }
+    
+    if (!movie_id) {
+        document.getElementById("title").innerText = "Error: No movie ID or search query provided";
+        document.getElementById("info").innerHTML = `<p>Please provide a movie ID or search query.</p>`;
+        return;
+    }
+
+    try {
+        let movieRes = await fetch(`http://127.0.0.1:8000/movie/${movie_id}`);
+        if (!movieRes.ok) {
+            if (movieRes.status === 404) {
+                document.getElementById("title").innerText = "Movie not found";
+                document.getElementById("info").innerHTML = `<p>Movie with ID ${movie_id} was not found.</p>`;
+                return;
+            }
+            throw new Error(`HTTP error! status: ${movieRes.status}`);
+        }
+        let movie = await movieRes.json();
+
+        document.getElementById("title").innerText = movie.movie_title || "Unknown Movie";
+        document.getElementById("info").innerHTML = `
+            <p><strong>Director:</strong> ${movie.director_name_x || "Unknown"}</p>
+            <p><strong>Genres:</strong> ${movie.genres_x || "N/A"}</p>
+            <hr>
+        `;
+
+        loadReviews();
+        loadRecommendations();
+    } catch (error) {
+        console.error("Error loading movie:", error);
+        document.getElementById("title").innerText = "Error loading movie";
+        document.getElementById("info").innerHTML = `<p>Failed to load movie details. Please try again later.</p>`;
+    }
+}
+
+function goMovie(id) {
+    window.location.href = `movie.html?id=${id}`;
+}
+
+async function loadReviews() {
+    if (!movie_id) {
+        document.getElementById("reviewsList").innerHTML = "<p>No movie selected.</p>";
+        return;
+    }
+    
+    try {
+        const res = await fetch(`http://127.0.0.1:8000/reviews/${movie_id}`);
+        if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`);
+        const reviews = await res.json();
+        
+        if (!reviews || reviews.length === 0) {
+            document.getElementById("reviewsList").innerHTML = "<p>No reviews yet. Be the first to review!</p>";
+            return;
+        }
+        
+        let html = "";
+        reviews.forEach(review => {
+            const sentiment = parseFloat(review.sentiment);
+            let sentimentClass = "sentiment-neutral";
+            let sentimentLabel = "Neutral";
+            
+            if (sentiment > 0.6) {
+                sentimentClass = "sentiment-positive";
+                sentimentLabel = "Positive";
+            } else if (sentiment < 0.4) {
+                sentimentClass = "sentiment-negative";
+                sentimentLabel = "Negative";
+            }
+            
+            const date = new Date(review.created_at).toLocaleString();
+            html += `
+                <div class="review-item">
+                    <div class="review-text">${review.text}</div>
+                    <div class="review-meta">
+                        <span class="sentiment-score ${sentimentClass}">${sentimentLabel} (${(sentiment * 100).toFixed(1)}%)</span>
+                        <span style="margin-left: 10px;">${date}</span>
+                    </div>
+                </div>
+            `;
+        });
+        
+        document.getElementById("reviewsList").innerHTML = html;
+    } catch (error) {
+        console.error("Error loading reviews:", error);
+        document.getElementById("reviewsList").innerHTML = "<p>Error loading reviews.</p>";
+    }
+}
+
+async function submitReview() {
+    if (!movie_id) {
+        document.getElementById("reviewStatus").innerHTML = "<p style='color: red;'>Error: No movie selected. Please search for a movie first.</p>";
+        console.error("Movie ID is null or undefined");
+        return;
+    }
+    
+    const reviewText = document.getElementById("reviewText").value.trim();
+    const statusDiv = document.getElementById("reviewStatus");
+    
+    if (!reviewText) {
+        statusDiv.innerHTML = "<p style='color: red;'>Please enter a review.</p>";
+        return;
+    }
+    
+    console.log("Submitting review:", { movie_id, reviewText: reviewText.substring(0, 50) + "..." });
+    statusDiv.innerHTML = "<p>Submitting review...</p>";
+    
+    try {
+        const movieIdInt = parseInt(movie_id);
+        if (isNaN(movieIdInt)) {
+            statusDiv.innerHTML = "<p style='color: red;'>Error: Invalid movie ID. Please refresh the page and try again.</p>";
+            console.error("Invalid movie_id:", movie_id);
+            return;
+        }
+        
+        const requestBody = { movie_id: movieIdInt, review_text: reviewText };
+        console.log("Request body:", requestBody);
+        
+        const res = await fetch(`http://127.0.0.1:8000/review`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(requestBody)
+        });
+        
+        if (!res.ok) {
+            let errorDetail = "";
+            try {
+                const errorData = await res.json();
+                if (typeof errorData.detail === 'string') {
+                    errorDetail = errorData.detail;
+                } else if (Array.isArray(errorData.detail)) {
+                    errorDetail = errorData.detail.map(e => e.msg || String(e)).join('; ');
+                } else if (errorData.detail) {
+                    errorDetail = JSON.stringify(errorData.detail);
+                } else {
+                    errorDetail = errorData.message || res.statusText;
+                }
+            } catch (e) {
+                errorDetail = res.statusText;
+            }
+            throw new Error(`HTTP error! status: ${res.status} - ${errorDetail}`);
+        }
+        
+        const result = await res.json();
+        const sentiment = parseFloat(result.sentiment);
+        
+        let sentimentClass = "sentiment-neutral";
+        let sentimentLabel = "Neutral";
+        if (sentiment > 0.6) {
+            sentimentClass = "sentiment-positive";
+            sentimentLabel = "Positive";
+        } else if (sentiment < 0.4) {
+            sentimentClass = "sentiment-negative";
+            sentimentLabel = "Negative";
+        }
+        
+        statusDiv.innerHTML = `
+            <p style="color: green;">Review submitted successfully!</p>
+            <span class="sentiment-score ${sentimentClass}">Sentiment: ${sentimentLabel} (${(sentiment * 100).toFixed(1)}%)</span>
+        `;
+        
+        document.getElementById("reviewText").value = "";
+        loadReviews();
+        
+        if (document.getElementById("useSentiment").checked) {
+            loadRecommendations();
+        }
+    } catch (error) {
+        console.error("Error submitting review:", error);
+        const errorMessage = error.message || "Unknown error";
+        statusDiv.innerHTML = `
+            <p style='color: red;'>Error submitting review: ${errorMessage}</p>
+            <p style='color: #666; font-size: 0.9em;'>Check the browser console (F12) for more details.</p>
+        `;
+    }
+}
+
+async function loadRecommendations() {
+    if (!movie_id) {
+        document.getElementById("recList").innerHTML = "<p>No movie selected.</p>";
+        return;
+    }
+    
+    const useSentiment = document.getElementById("useSentiment").checked;
+    
+    try {
+        let recRes = await fetch(`http://127.0.0.1:8000/recommend`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                movie_id: parseInt(movie_id),
+                top_n: 10,
+                apply_sentiment: useSentiment
+            })
+        });
+        
+        if (!recRes.ok) throw new Error(`HTTP error! status: ${recRes.status}`);
+        let recs = await recRes.json();
+
+        if (!recs || recs.length === 0) {
+            document.getElementById("recList").innerHTML = "<p>No recommendations available.</p>";
+            return;
+        }
+
+        let html = "";
+        recs.forEach(r => {
+            const sentimentInfo = r.sentiment !== undefined 
+                ? `<br><small style="color: #666;">Avg Sentiment: ${(r.sentiment * 100).toFixed(1)}%</small>`
+                : "";
+            html += `
+                <div onclick="goMovie(${r.movie_id})">
+                    <strong>${r.movie_title || "Unknown"}</strong>
+                    <br>
+                    <small>${r.genres_x || ""}</small>
+                    ${sentimentInfo}
+                </div>
+            `;
+        });
+
+        document.getElementById("recList").innerHTML = html;
+    } catch (error) {
+        console.error("Error loading recommendations:", error);
+        document.getElementById("recList").innerHTML = "<p>Error loading recommendations. Please try again later.</p>";
+    }
+}
+
+loadMovie();
+</script>
+
+</body>
+</html>

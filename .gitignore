@@ -1,0 +1,24 @@
+# Python cache & build files
+__pycache__/
+
+# Virtual environments
+venv/
+.venv/
+
+# Environment variables
+.env
+.env.local
+
+# Databases
+*.db
+*.sqlite
+*.sqlite3
+back_end/db.sqlite
+
+# Notebooks
+.ipynb_checkpoints/
+
+# Large data directories
+Preprocess_Data_Code/Raw_Data/
+Preprocess_Data_Code/Processed_Data/
+notebook/Data3_processed.csv

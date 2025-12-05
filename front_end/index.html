@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Netflix Recommendation System</title>
+  <style>
+    body {
+        font-family: Arial;
+        margin: 40px;
+    }
+
+    .search-container {
+        position: relative;
+        width: 400px;
+    }
+
+    #searchBox {
+        width: 100%;
+        padding: 12px;
+        font-size: 18px;
+    }
+
+    .suggestion-box {
+        position: absolute;
+        top: 48px;
+        width: 100%;
+        background: white;
+        border: 1px solid #ccc;
+        max-height: 250px;
+        overflow-y: auto;
+        z-index: 10;
+    }
+
+    .suggest-item {
+        padding: 10px;
+        cursor: pointer;
+        border-bottom: 1px solid #eee;
+    }
+
+    .suggest-item:hover {
+        background: #f3f3f3;
+    }
+
+    #results {
+        margin-top: 25px;
+    }
+  </style>
+</head>
+<body>
+
+<h1>Search Movies</h1>
+
+<div class="search-container">
+    <input 
+        type="text" 
+        id="searchBox" 
+        placeholder="Search for movies..." 
+        autocomplete="off"
+        onkeyup="fetchSuggestions(this.value)">
+    
+    <button onclick="performSearch()">Search</button>
+
+    <div id="suggestions" class="suggestion-box"></div>
+</div>
+
+<div id="results"></div>
+
+<script>
+async function fetchSuggestions(query) {
+    const box = document.getElementById("suggestions");
+
+    if (query.length < 1) {
+        box.innerHTML = "";
+        return;
+    }
+
+    try {
+        const res = await fetch(`http://127.0.0.1:8000/autocomplete?q=${encodeURIComponent(query)}`);
+        if (!res.ok) {
+            throw new Error(`HTTP error! status: ${res.status}`);
+        }
+        const data = await res.json();
+
+        if (!data || data.length === 0) {
+            box.innerHTML = "";
+            return;
+        }
+
+        let html = "";
+        data.forEach(movie => {
+            const safeTitle = movie.movie_title.replace(/'/g, "\\'").replace(/"/g, "&quot;");
+            html += `<div class="suggest-item" onclick="selectMovie('${movie.movie_id}', '${safeTitle}')">${movie.movie_title}</div>`;
+        });
+
+        box.innerHTML = html;
+    } catch (error) {
+        console.error("Error fetching suggestions:", error);
+        box.innerHTML = "";
+    }
+}
+
+function selectMovie(id, title) {
+    document.getElementById("searchBox").value = title;
+    document.getElementById("suggestions").innerHTML = "";
+    window.location.href = `movie.html?id=${id}`;
+}
+
+async function performSearch() {
+    const q = document.getElementById("searchBox").value;
+    if (!q) return;
+    window.location.href = `movie.html?search=${q}`;
+}
+</script>
+
+</body>
+</html>

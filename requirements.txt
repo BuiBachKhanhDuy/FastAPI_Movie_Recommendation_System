@@ -1,0 +1,13 @@
+pandas
+numpy
+matplotlib
+seaborn
+lxml
+requests
+tmdbv3api
+scikit-learn 
+nltk
+fastapi
+uvicorn
+python-dotenv
+nbformat
